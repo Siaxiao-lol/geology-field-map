@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>野外产状点位与剖面线工作台</title>
+<style>
+  :root {
+    --bg: #14171c;
+    --panel: #1c2027;
+    --panel2: #232833;
+    --line: #343b47;
+    --text: #e8ecf2;
+    --muted: #9aa5b5;
+    --accent: #f0a35e;
+    --accent2: #6ec6a8;
+    --danger: #e8705f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); font-size: 13px; }
+  #app { display: flex; height: 100vh; width: 100%; }
+  #panel { width: 390px; min-width: 390px; height: 100vh; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 16px; }
+  #map { flex: 1; height: 100vh; min-width: 0; }
+  h1 { font-size: 16px; margin: 0 0 4px; letter-spacing: .3px; }
+  .sub { color: var(--muted); font-size: 11.5px; line-height: 1.6; margin-bottom: 14px; }
+  section { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  section > h2 { font-size: 12.5px; margin: 0 0 10px; color: var(--accent); font-weight: 600; letter-spacing: .5px; }
+  label { display: block; color: var(--muted); font-size: 11.5px; margin: 8px 0 4px; }
+  select, input[type=text], input[type=number], textarea {
+    width: 100%; background: #12161c; color: var(--text); border: 1px solid var(--line);
+    border-radius: 5px; padding: 7px 8px; font-size: 12px; outline: none; font-family: inherit;
+  }
+  select:focus, input:focus, textarea:focus { border-color: var(--accent); }
+  textarea { height: 108px; resize: vertical; font-family: Consolas, "Courier New", monospace; font-size: 11.5px; line-height: 1.5; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; min-width: 0; }
+  button {
+    background: #2c3441; color: var(--text); border: 1px solid var(--line); border-radius: 5px;
+    padding: 7px 9px; cursor: pointer; font-size: 11.5px; font-family: inherit; margin-top: 9px;
+  }
+  button:hover { background: #3a4453; }
+  button.primary { background: var(--accent); color: #1a1206; border-color: var(--accent); font-weight: 600; }
+  button.primary:hover { background: #f5b478; }
+  button.ghost { background: transparent; }
+  .btnrow { display: flex; flex-wrap: wrap; gap: 6px; }
+  .btnrow button { margin-top: 8px; flex: 1 1 auto; }
+  .status { font-size: 11.5px; line-height: 1.7; color: var(--muted); }
+  .status b { color: var(--accent2); font-weight: 600; }
+  .warn { color: var(--danger); }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 4px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--panel2); }
+  td:first-child, th:first-child { text-align: left; }
+  .twrap { max-height: 230px; overflow: auto; border: 1px solid var(--line); border-radius: 5px; }
+  .hint { color: var(--muted); font-size: 11px; line-height: 1.65; margin-top: 8px; }
+  code { background: #12161c; padding: 1px 4px; border-radius: 3px; color: var(--accent2); font-size: 11px; }
+  .tag { display: inline-block; background: #313a47; color: var(--muted); border-radius: 3px; padding: 1px 5px; font-size: 10px; margin-left: 4px; }
+  .pickon { background: var(--accent) !important; color: #1a1206 !important; border-color: var(--accent) !important; }
+</style>
+<script type="text/javascript">
+// Default path: WorkBuddy key proxy, no key in the front end and no key parameter in the SDK URL.
+// Fallback path (local file opened outside WorkBuddy): the user supplies their own key at runtime.
+(function () {
+  var k = '';
+  try { k = sessionStorage.getItem('tmap_user_key') || ''; } catch (e) {}
+  if (k) {
+    document.write('<script src="https://map.qq.com/api/gljs?v=1.exp&key=' + encodeURIComponent(k) + '"><\/script>');
+  } else {
+    window._TMapSecurityConfig = {
+      serviceHost: 'http://127.0.0.1:__WB_HTTP_PORT__/_TMapService/_wbt/__WB_TMAP_SECRET__'
+    };
+    document.write('<script src="https://map.qq.com/api/gljs?v=1.exp"><\/script>');
+  }
+})();
+</script>
+</head>
+<body>
+<div id="bootwarn" style="display:none; position:fixed; z-index:9999; left:50%; top:12px; transform:translateX(-50%); width:min(720px,92vw); background:#3a2418; border:1px solid #e8705f; color:#f4e3d5; padding:12px 14px; border-radius:8px; font-size:12px; line-height:1.7; box-shadow:0 8px 26px rgba(0,0,0,.45);">
+  <button id="bootclose" title="关闭提示" style="position:absolute; top:4px; right:8px; background:transparent; border:0; color:#f4e3d5; font-size:18px; line-height:1; cursor:pointer; margin:0; padding:2px 4px;">×</button>
+  <b>地图密钥未就绪</b>：当前是以本地文件方式直接打开，WorkBuddy 的地图代理占位符未被替换，底图可能加载不出来（点位解析、剖面计算与导出功能不受影响）。<br>
+  处理方式：① 在 WorkBuddy 的预览面板中打开本文件；② 或到腾讯位置服务开放平台申请自己的 key 后填入下方。key 仅存于当前标签页会话，不写入文件、不上传。
+  <div style="margin-top:8px; display:flex; gap:6px;">
+    <input id="userkey" type="text" placeholder="请填入你在腾讯位置服务申请的 key" style="flex:1; background:#12161c; color:#e8ecf2; border:1px solid #6b4a35; border-radius:5px; padding:6px 8px; font-size:12px;">
+    <button id="btnkey" style="margin:0; flex:0 0 auto;">应用并刷新</button>
+  </div>
+</div>
+<div id="app">
+  <aside id="panel">
+    <h1>野外产状点位与剖面线工作台</h1>
+    <div class="sub">
+      底图：腾讯地图（GCJ-02）。数据仅在本机浏览器内处理，不上传。<br>
+      用途：把徒步测点上图 → 定剖面线 → 算各点沿剖面的位置与视倾角 → 导出给 QGIS / 绘图软件。<br>
+      <span style="color:#f0a35e">奥维导出的经纬度可能是 CGCS2000（≈WGS84）或 GCJ-02：若点位整体偏移约 400 m，切换「原始坐标系」重新解析即可对齐。</span>
+    </div>
+
+    <section>
+      <h2>1 · 导入点位（CSV / 粘贴）</h2>
+      <div class="row">
+        <div>
+          <label>原始坐标系</label>
+          <select id="cs">
+            <option value="WGS84">WGS84（手机 GPS / GPX 导出）</option>
+            <option value="CGCS2000">CGCS2000（天地图 / CORS，按 WGS84 近似处理）</option>
+            <option value="GCJ02">GCJ-02（高德 / 腾讯拾取）</option>
+            <option value="BD09">BD-09（百度拾取）</option>
+          </select>
+        </div>
+        <div>
+          <label>磁偏角 °（东偏 + / 西偏 −）</label>
+          <input type="number" id="decl" value="0" step="0.1">
+        </div>
+      </div>
+      <label>数据（首行可为表头；列：name,lon,lat,dipDir,dip,alt,lith,note）</label>
+      <textarea id="raw" spellcheck="false">name,lon,lat,dipDir,dip,alt,note
+D01,119.307084,30.978639,260,24,67,示例数据（虚构坐标）
+D02,119.308448,30.979272,275,32,75,示例数据（虚构坐标）
+D03,119.311003,30.978501,223,21,86,示例数据（虚构坐标）
+D04,119.312106,30.979141,346,18,79,示例数据（虚构坐标）
+D05,119.313091,30.978736,356,12,79,示例数据（虚构坐标）
+D06,119.314888,30.977863,275,13,38,示例数据（虚构坐标）
+D07,119.316735,30.972375,254,26,42,示例数据（虚构坐标）
+D08,119.321987,30.974278,288,33,53,示例数据（虚构坐标）
+D09,119.328759,30.977797,263,48,30,示例数据（虚构坐标）</textarea>
+      <div class="btnrow">
+        <button class="primary" id="btnLoad">解析并上图</button>
+        <button id="btnFile">选择 CSV 文件</button>
+        <button class="ghost" id="btnDemo">载入示例</button>
+        <input type="file" id="file" accept=".csv,.txt,.tsv" style="display:none">
+      </div>
+      <div class="hint">
+        支持十进制度与度分秒（<code>118°50'04.8"</code>）。<code>dipDir</code>=倾向方位角，<code>dip</code>=真倾角，
+        <code>alt</code>=高程(m)，后三列可留空。真方位 = 磁方位 + 磁偏角。
+      </div>
+    </section>
+
+    <section>
+      <h2>2 · 定剖面线 A → B</h2>
+      <div class="row">
+        <div><label>A 端（起点）</label><select id="selA"></select></div>
+        <div><label>B 端（终点）</label><select id="selB"></select></div>
+      </div>
+      <div class="btnrow">
+        <button class="primary" id="btnSection">绘制剖面线并计算</button>
+        <button id="btnPickA">地图点选取 A</button>
+        <button id="btnPickB">地图点选取 B</button>
+      </div>
+      <div class="hint">剖面方向应尽量垂直区域地层走向；不垂直时必须用视倾角上剖面，不能直接画真倾角。<br>地图点选的端点优先于下拉框；再次点击「绘制剖面线并计算」会用下拉框选择覆盖点选结果。</div>
+    </section>
+
+    <section>
+      <h2>3 · 剖面计算结果</h2>
+      <div class="status" id="status">尚未载入点位。</div>
+      <div class="twrap" id="twrap" style="margin-top:10px; display:none;">
+        <table id="tbl">
+          <thead><tr>
+            <th>点号</th><th>s 沿剖面(m)</th><th>垂距(m)</th><th>倾向(真)</th><th>真倾角</th><th>视倾角</th><th>倾向端</th><th>高程(m)</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="btnrow">
+        <button id="btnCsv">导出 CSV（含 WGS84 / GCJ-02）</button>
+        <button id="btnGeo">导出 GeoJSON（WGS84）</button>
+        <button class="ghost" id="btnCopy">复制剖面表</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>4 · 关键限制（务必核对）</h2>
+      <div class="hint">
+        ① 手机 GPS 多为 WGS84，直接叠到国内互联网底图偏移可达百米量级且非线性；本工具自动转 GCJ-02 显示，导出同时给两套坐标。<br>
+        ② CGCS2000 与 WGS84 椭球近一致，但存在框架/历元差（约亚米级），本工具按 WGS84 近似处理。<br>
+        ③ 罗盘读数为磁方位，须按测区磁偏角校正为真方位，否则视倾角与符号方向整体偏。<br>
+        ④ 距离与投影用局部平面近似，适用于徒步尺度（几公里内）；大跨度请改用投影坐标系。<br>
+        ⑤ GPS 椭球高与 DEM 正常高不等，画地形剖面前统一高程基准。<br>
+        ⑥ 涉密、敏感区点位不要上传任何在线平台；公开出图使用带审图号的标准底图。
+      </div>
+    </section>
+  </aside>
+  <div id="map"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var PI = Math.PI, AXIS = 6378245.0, EE = 0.00669342162296594323, R = 6371008.8;
+  var points = [];           // WGS84, decimal degrees
+  var decl = 0;              // magnetic declination, deg
+  var sectionA = null, sectionB = null;   // WGS84 {lon, lat}
+  var sectionAz = null, sectionLen = null;
+  var rows = [];
+  var pickMode = null;
+  var markerLayer = null, lineLayer = null, lastFitKey = '';
+
+  var bootKey = '';
+  try { bootKey = sessionStorage.getItem('tmap_user_key') || ''; } catch (e) {}
+  var proxyHost = (window._TMapSecurityConfig && window._TMapSecurityConfig.serviceHost) || '';
+  var proxyReady = !!bootKey || (proxyHost.indexOf('__WB_HTTP_PORT__') < 0 && proxyHost.indexOf('__WB_TMAP_SECRET__') < 0);
+  if (!proxyReady) {
+    var bw = document.getElementById('bootwarn');
+    if (bw) bw.style.display = 'block';
+  }
+  var bk = document.getElementById('btnkey');
+  if (bk) {
+    bk.onclick = function () {
+      var v = (document.getElementById('userkey').value || '').trim();
+      if (!/^[A-Za-z0-9\-]{20,}$/.test(v)) { alert('请填入有效的 key（至少 20 位字母数字或连字符）。'); return; }
+      try { sessionStorage.setItem('tmap_user_key', v); } catch (e) { alert('当前浏览器不允许会话存储，请在 WorkBuddy 预览中打开本文件。'); return; }
+      location.reload();
+    };
+  }
+  var bc = document.getElementById('bootclose');
+  if (bc) {
+    bc.onclick = function () {
+      var w = document.getElementById('bootwarn');
+      if (w) w.style.display = 'none';
+    };
+  }
+
+  var map = null;
+  try {
+    map = new TMap.Map('map', {
+      zoom: 12,
+      center: new TMap.LatLng(30.9767, 119.3179)
+    });
+  } catch (e) { map = null; }
+
+  function rad(d) { return d * PI / 180; }
+  function deg(r) { return r * 180 / PI; }
+  function norm360(a) { return ((a % 360) + 360) % 360; }
+  function norm180(a) { var x = norm360(a); return x > 180 ? x - 360 : x; }
+  function num(v) { if (v === undefined || v === null) return null; var s = String(v).trim(); if (!s) return null; var x = Number(s); return isFinite(x) ? x : null; }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  // ---- coordinate conversion (public GCJ-02 / BD-09 algorithms) ----
+  function outOfChina(lng, lat) { return !(lng > 73.66 && lng < 135.05 && lat > 3.86 && lat < 53.55); }
+  function tLat(x, y) {
+    var r = -100 + 2*x + 3*y + 0.2*y*y + 0.1*x*y + 0.2*Math.sqrt(Math.abs(x));
+    r += (20*Math.sin(6*x*PI) + 20*Math.sin(2*x*PI)) * 2/3;
+    r += (20*Math.sin(y*PI) + 40*Math.sin(y/3*PI)) * 2/3;
+    r += (160*Math.sin(y/12*PI) + 320*Math.sin(y*PI/30)) * 2/3;
+    return r;
+  }
+  function tLng(x, y) {
+    var r = 300 + x + 2*y + 0.1*x*x + 0.1*x*y + 0.1*Math.sqrt(Math.abs(x));
+    r += (20*Math.sin(6*x*PI) + 20*Math.sin(2*x*PI)) * 2/3;
+    r += (20*Math.sin(x*PI) + 40*Math.sin(x/3*PI)) * 2/3;
+    r += (150*Math.sin(x/12*PI) + 300*Math.sin(x/30*PI)) * 2/3;
+    return r;
+  }
+  function wgs2gcj(lng, lat) {
+    if (outOfChina(lng, lat)) return [lng, lat];
+    var dLat = tLat(lng - 105, lat - 35), dLng = tLng(lng - 105, lat - 35);
+    var radLat = rad(lat), magic = Math.sin(radLat);
+    magic = 1 - EE*magic*magic;
+    var sqrtMagic = Math.sqrt(magic);
+    dLat = (dLat*180) / ((AXIS*(1-EE)) / (magic*sqrtMagic) * PI);
+    dLng = (dLng*180) / (AXIS / sqrtMagic * Math.cos(radLat) * PI);
+    return [lng + dLng, lat + dLat];
+  }
+  function gcj2wgs(lng, lat) {
+    if (outOfChina(lng, lat)) return [lng, lat];
+    var wl = lng, wt = lat;
+    for (var i = 0; i < 6; i++) {
+      var t = wgs2gcj(wl, wt);
+      wl += lng - t[0]; wt += lat - t[1];
+    }
+    return [wl, wt];
+  }
+  function bd2gcj(lng, lat) {
+    var x = lng - 0.0065, y = lat - 0.006;
+    var z = Math.sqrt(x*x + y*y) - 0.00002*Math.sin(y*PI*3000/180);
+    var th = Math.atan2(y, x) - 0.000003*Math.cos(x*PI*3000/180);
+    return [z*Math.cos(th), z*Math.sin(th)];
+  }
+  function toWgs(lng, lat, cs) {
+    if (cs === 'GCJ02') return gcj2wgs(lng, lat);
+    if (cs === 'BD09') { var g = bd2gcj(lng, lat); return gcj2wgs(g[0], g[1]); }
+    return [lng, lat];   // WGS84 / CGCS2000
+  }
+  function toGcj(lng, lat) { return wgs2gcj(lng, lat); }
+
+  // ---- geometry ----
+  function haversine(a, b) {
+    var dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+    var h = Math.sin(dLat/2)*Math.sin(dLat/2) +
+            Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dLon/2)*Math.sin(dLon/2);
+    return 2*R*Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function bearing(a, b) {
+    var dLon = rad(b.lon - a.lon), la1 = rad(a.lat), la2 = rad(b.lat);
+    var y = Math.sin(dLon)*Math.cos(la2);
+    var x = Math.cos(la1)*Math.sin(la2) - Math.sin(la1)*Math.cos(la2)*Math.cos(dLon);
+    return norm360(deg(Math.atan2(y, x)));
+  }
+
+  // ---- parsing ----
+  function parseCoord(s) {
+    if (s === null || s === undefined) return null;
+    var t = String(s).trim().replace(/\s+/g, '');
+    if (!t) return null;
+    var m = t.match(/^(-?\d+(?:\.\d+)?)[°d](\d+(?:\.\d+)?)['′m](\d+(?:\.\d+)?)["″s]?([NSEW])?$/i);
+    if (m) {
+      var v = Number(m[1]) + Number(m[2])/60 + Number(m[3])/3600;
+      if (m[4] && /[SW]/i.test(m[4])) v = -v;
+      return v;
+    }
+    var m2 = t.match(/^(-?\d+(?:\.\d+)?)([NSEW])$/i);
+    if (m2) {
+      var v2 = Number(m2[1]);
+      return /[SW]/i.test(m2[2]) ? -v2 : v2;
+    }
+    return num(t);
+  }
+  // RFC4180-lite: supports quoted fields containing separators and "" escapes
+  function splitLine(line) {
+    var out = [], cur = '', q = false, ch;
+    for (var i = 0; i < line.length; i++) {
+      ch = line.charAt(i);
+      if (q) {
+        if (ch === '"') {
+          if (line.charAt(i + 1) === '"') { cur += '"'; i++; }
+          else q = false;
+        } else cur += ch;
+      } else if (ch === '"' && cur.trim() === '') {
+        q = true; cur = '';
+      } else if (ch === ',' || ch === ';' || ch === '\t') {
+        out.push(cur.trim()); cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  }
+  function findCol(head, keys) {
+    // exact match first, then prefix match (otherwise "dip" would wrongly match "dipDir")
+    for (var pass = 0; pass < 2; pass++) {
+      for (var i = 0; i < head.length; i++) {
+        var h = head[i].toLowerCase();
+        for (var j = 0; j < keys.length; j++) {
+          if (pass === 0 ? (h === keys[j]) : (h.indexOf(keys[j]) === 0)) return i;
+        }
+      }
+    }
+    return -1;
+  }
+  function parseTable(text) {
+    var lines = text.split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
+    if (!lines.length) return [];
+    var first = splitLine(lines[0]);
+    var head = {
+      name: findCol(first, ['name', 'id', '点号', '编号', '名称']),
+      lon: findCol(first, ['lon', 'lng', 'longitude', '经度', 'x']),
+      lat: findCol(first, ['lat', 'latitude', '纬度', 'y']),
+      dipDir: findCol(first, ['dipdir', 'dip_dir', '倾向', 'dipdirection']),
+      dip: findCol(first, ['dip', '倾角', 'dipangle']),
+      alt: findCol(first, ['alt', 'elev', '高程', '海拔', 'z']),
+      lith: findCol(first, ['lith', '岩性', 'lithology']),
+      note: findCol(first, ['note', 'remark', '备注', '描述'])
+    };
+    var idx, start = 0;
+    if (head.lon >= 0 && head.lat >= 0) {
+      idx = head; start = 1;
+    } else {
+      // no header. accepted orders:
+      //   lon,lat,dipDir,dip  |  lon,lat,alt,dipDir,dip  |  lon,lat,name,dipDir,dip  |  name,lon,lat,...
+      var a = parseCoord(first[0]), b = parseCoord(first[1]), c = num(first[2]);
+      var nCol = first.length;
+      if (a !== null && b !== null && a > 70 && a < 140 && b > 3 && b < 55) {
+        if (nCol <= 4) {
+          idx = { lon: 0, lat: 1, dipDir: 2, dip: 3 };
+        } else if (c !== null && c > -500 && c < 9000) {
+          idx = { lon: 0, lat: 1, alt: 2, dipDir: 3, dip: 4, name: 5, lith: 6, note: 7 };
+        } else {
+          idx = { lon: 0, lat: 1, name: 2, dipDir: 3, dip: 4, alt: 5, lith: 6, note: 7 };
+        }
+      } else {
+        idx = { name: 0, lon: 1, lat: 2, dipDir: 3, dip: 4, alt: 5, lith: 6, note: 7 };
+      }
+    }
+    if (idx.lon === undefined || idx.lon < 0 || idx.lat === undefined || idx.lat < 0) return [];
+    var cs = document.getElementById('cs').value;
+    var out = [], dropped = 0;
+    for (var i = start; i < lines.length; i++) {
+      var c = splitLine(lines[i]);
+      var lon = parseCoord(c[idx.lon]), lat = parseCoord(c[idx.lat]);
+      if (lon === null || lat === null) { dropped++; continue; }
+      if (!(lon > 70 && lon < 140 && lat > 3 && lat < 55)) { dropped++; continue; }
+      var w = toWgs(lon, lat, cs);
+      out.push({
+        id: (idx.name !== undefined && idx.name >= 0 && c[idx.name]) ? c[idx.name] : ('P' + (out.length + 1)),
+        lon: w[0], lat: w[1],
+        dipDir: (idx.dipDir !== undefined && idx.dipDir >= 0) ? num(c[idx.dipDir]) : null,
+        dip: (idx.dip !== undefined && idx.dip >= 0) ? num(c[idx.dip]) : null,
+        alt: (idx.alt !== undefined && idx.alt >= 0) ? num(c[idx.alt]) : null,
+        lith: (idx.lith !== undefined && idx.lith >= 0) ? (c[idx.lith] || '') : '',
+        note: (idx.note !== undefined && idx.note >= 0) ? (c[idx.note] || '') : ''
+      });
+    }
+    parseTable.dropped = dropped;
+    return out;
+  }
+
+  // ---- attitude symbol (inline SVG) ----
+  function attitudeIcon(p) {
+    var cx = 36, cy = 32, W = 72, H = 72, parts = [];
+    function vec(az, len) { return [Math.sin(rad(az))*len, -Math.cos(rad(az))*len]; }
+    function strokeLine(x1, y1, x2, y2, w) {
+      return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#ffffff" stroke-width="' + (w + 3) + '" stroke-linecap="round"/>' +
+             '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#101418" stroke-width="' + w + '" stroke-linecap="round"/>';
+    }
+    if (p.dipDir !== null && p.dip !== null) {
+      var strike = norm360(norm360(p.dipDir + decl) - 90);
+      var dd = norm360(p.dipDir + decl);
+      var s = vec(strike, 23), d = vec(dd, 13);
+      parts.push(strokeLine(cx - s[0], cy - s[1], cx + s[0], cy + s[1], 2.6));   // long = strike
+      parts.push(strokeLine(cx, cy, cx + d[0], cy + d[1], 2.6));                  // short = dip direction
+      parts.push('<text x="' + (cx + d[0]*1.5 + 4) + '" y="' + (cy + d[1]*1.5 + 11) + '" font-size="13" font-family="Arial" font-weight="bold" fill="#101418" stroke="#ffffff" stroke-width="3" paint-order="stroke">' + Math.round(p.dip) + '</text>');
+    } else {
+      parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="8" fill="#e8705f" stroke="#ffffff" stroke-width="3"/>');
+    }
+    parts.push('<text x="36" y="68" text-anchor="middle" font-size="12" font-family="Arial" font-weight="bold" fill="#101418" stroke="#ffffff" stroke-width="3" paint-order="stroke">' + esc(p.id) + '</text>');
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + parts.join('') + '</svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  function drawPoints() {
+    if (markerLayer) { markerLayer.setMap(null); markerLayer = null; }
+    if (!map || !points.length) return;
+    var styles = {}, geoms = [];
+    points.forEach(function (p, i) {
+      var sid = 's' + i;
+      styles[sid] = new TMap.MarkerStyle({ width: 72, height: 72, anchor: { x: 36, y: 36 }, src: attitudeIcon(p) });
+      var g = toGcj(p.lon, p.lat);
+      geoms.push({ id: String(i), styleId: sid, position: new TMap.LatLng(g[1], g[0]) });
+    });
+    markerLayer = new TMap.MultiMarker({ map: map, styles: styles, geometries: geoms });
+    var key = points.map(function (p) { return p.id + p.lon.toFixed(6) + p.lat.toFixed(6); }).join('|');
+    if (key !== lastFitKey) {
+      lastFitKey = key;
+      var bounds = new TMap.LatLngBounds();
+      var minLon = 1e9, maxLon = -1e9, minLat = 1e9, maxLat = -1e9;
+      points.forEach(function (p) {
+        var g = toGcj(p.lon, p.lat);
+        if (g[0] < minLon) minLon = g[0];
+        if (g[0] > maxLon) maxLon = g[0];
+        if (g[1] < minLat) minLat = g[1];
+        if (g[1] > maxLat) maxLat = g[1];
+        bounds.extend(new TMap.LatLng(g[1], g[0]));
+      });
+      // pad the extent so edge symbols are not clipped (do not rely on fitBounds padding options)
+      var padLon = Math.max((maxLon - minLon) * 0.18, 0.0015);
+      var padLat = Math.max((maxLat - minLat) * 0.18, 0.0015);
+      bounds.extend(new TMap.LatLng(minLat - padLat, minLon - padLon));
+      bounds.extend(new TMap.LatLng(maxLat + padLat, maxLon + padLon));
+      try { map.fitBounds(bounds); }
+      catch (e) {
+        map.setCenter(new TMap.LatLng((minLat + maxLat) / 2, (minLon + maxLon) / 2));
+        map.setZoom(13);
+      }
+    }
+  }
+
+  function fillSelectors() {
+    var a = document.getElementById('selA'), b = document.getElementById('selB');
+    a.innerHTML = ''; b.innerHTML = '';
+    points.forEach(function (p, i) {
+      [a, b].forEach(function (sel) {
+        var o = document.createElement('option');
+        o.value = String(i);
+        o.textContent = p.id;
+        sel.appendChild(o);
+      });
+    });
+    if (points.length > 1) { a.selectedIndex = 0; b.selectedIndex = points.length - 1; }
+  }
+
+  function drawSection() {
+    if (lineLayer) { lineLayer.setMap(null); lineLayer = null; }
+    if (!map || !sectionA || !sectionB) return;
+    var ga = toGcj(sectionA.lon, sectionA.lat), gb = toGcj(sectionB.lon, sectionB.lat);
+    lineLayer = new TMap.MultiPolyline({
+      map: map,
+      styles: { sec: new TMap.PolylineStyle({ color: '#e8543f', width: 4 }) },
+      geometries: [{ id: 'sec', styleId: 'sec', paths: [new TMap.LatLng(ga[1], ga[0]), new TMap.LatLng(gb[1], gb[0])] }]
+    });
+  }
+
+  function compute() {
+    if (!points.length) { setStatus('尚未载入点位。', true); return; }
+    decl = num(document.getElementById('decl').value) || 0;
+    drawPoints();
+    rows = [];
+    if (sectionA && sectionB && haversine(sectionA, sectionB) > 0.5) {
+      sectionAz = bearing(sectionA, sectionB);
+      sectionLen = haversine(sectionA, sectionB);
+      var ux = Math.sin(rad(sectionAz)), uy = Math.cos(rad(sectionAz));
+      points.forEach(function (p) {
+        var d = haversine(sectionA, p), br = bearing(sectionA, p);
+        var e = d*Math.sin(rad(br)), n = d*Math.cos(rad(br));
+        var s = e*ux + n*uy, off = -e*uy + n*ux;
+        var dd = p.dipDir === null ? null : norm360(p.dipDir + decl);
+        var beta = null, toward = '-';
+        if (dd !== null && p.dip !== null) {
+          var diff = norm180(dd - sectionAz);
+          beta = deg(Math.atan(Math.tan(rad(p.dip)) * Math.abs(Math.cos(rad(diff)))));
+          toward = Math.abs(diff) < 90 ? 'B端' : (Math.abs(diff) > 90 ? 'A端' : '平行走向');
+        }
+        var g = toGcj(p.lon, p.lat);
+        rows.push({ id: p.id, lon: p.lon, lat: p.lat, glon: g[0], glat: g[1],
+          dipDirMag: p.dipDir, dipDir: dd, dip: p.dip, beta: beta, toward: toward,
+          s: s, off: off, alt: p.alt, lith: p.lith, note: p.note });
+      });
+      rows.sort(function (x, y) { return x.s - y.s; });
+      setStatus('已载入 <b>' + points.length + '</b> 点；剖面 A→B 方位 <b>' + sectionAz.toFixed(1) + '°</b>，长度 <b>' + sectionLen.toFixed(0) + ' m</b>；磁偏角 <b>' + decl + '°</b>（真方位=磁方位+磁偏角）。' +
+        (sectionAz !== null ? ' 表中 s 为相对 A 端沿剖面的累计距离，垂距为点到剖面线的有符号侧偏。' : ''), false);
+      renderTable();
+      drawSection();
+    } else {
+      rows = points.map(function (p) {
+        var g = toGcj(p.lon, p.lat);
+        return { id: p.id, lon: p.lon, lat: p.lat, glon: g[0], glat: g[1], dipDirMag: p.dipDir,
+          dipDir: p.dipDir === null ? null : norm360(p.dipDir + decl), dip: p.dip,
+          beta: null, toward: '-', s: null, off: null, alt: p.alt, lith: p.lith, note: p.note };
+      });
+      setStatus('已载入 <b>' + points.length + '</b> 点。尚未定义有效剖面线，表中视倾角为空。', false);
+      renderTable();
+    }
+  }
+
+  function setStatus(html, isWarn) {
+    var el = document.getElementById('status');
+    el.innerHTML = isWarn ? '<span class="warn">' + html + '</span>' : html;
+  }
+  function fmt(v, n) {
+    if (v === null || v === undefined || !isFinite(v)) return '-';
+    var x = Number(v);
+    if (Math.abs(x) < 5e-4) x = 0;          // avoid "-0.0" in tables and CSV
+    return x.toFixed(n === undefined ? 1 : n);
+  }
+  function renderTable() {
+    var tb = document.querySelector('#tbl tbody');
+    document.getElementById('twrap').style.display = rows.length ? 'block' : 'none';
+    tb.innerHTML = rows.map(function (r) {
+      return '<tr><td>' + esc(r.id) + '</td><td>' + fmt(r.s, 0) + '</td><td>' + fmt(r.off, 0) + '</td>' +
+        '<td>' + fmt(r.dipDir, 0) + '</td><td>' + fmt(r.dip, 0) + '</td><td>' + fmt(r.beta, 1) + '</td>' +
+        '<td>' + esc(r.toward) + '</td><td>' + fmt(r.alt, 0) + '</td></tr>';
+    }).join('');
+  }
+
+  // ---- export ----
+  function download(name, text, type) {
+    var blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+  var CSV_HEAD = ['id', 'lon_wgs84', 'lat_wgs84', 'lon_gcj02', 'lat_gcj02', 'dip_dir_mag', 'declination_deg', 'dip_dir_true', 'dip_true', 'dip_apparent', 'tilt_toward', 's_m_from_A', 'offset_m', 'alt_m', 'lith', 'note'];
+  function csvText() {
+    var secAz = sectionAz === null ? '' : sectionAz.toFixed(2);
+    var lines = ['# section_azimuth_deg=' + secAz + ' , section_length_m=' + (sectionLen === null ? '' : sectionLen.toFixed(1)) + ' , declination_deg=' + decl];
+    lines.push(CSV_HEAD.join(','));
+    rows.forEach(function (r) {
+      lines.push([r.id, r.lon.toFixed(6), r.lat.toFixed(6), r.glon.toFixed(6), r.glat.toFixed(6),
+        fmt(r.dipDirMag, 0), decl, fmt(r.dipDir, 0), fmt(r.dip, 0), fmt(r.beta, 2), r.toward,
+        fmt(r.s, 1), fmt(r.off, 1), fmt(r.alt, 1), r.lith, r.note]
+        .map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(','));
+    });
+    return '\ufeff' + lines.join('\r\n');
+  }
+  function geoText() {
+    return JSON.stringify({
+      type: 'FeatureCollection',
+      name: 'field_attitude_points',
+      section: sectionAz === null ? null : { azimuth_deg: Number(sectionAz.toFixed(2)), length_m: Number(sectionLen.toFixed(1)),
+        A: [sectionA.lon, sectionA.lat], B: [sectionB.lon, sectionB.lat] },
+      declination_deg: decl,
+      features: rows.map(function (r) {
+        return { type: 'Feature', geometry: { type: 'Point', coordinates: [r.lon, r.lat] },
+          properties: { id: r.id, lon_gcj02: r.glon, lat_gcj02: r.glat, dip_dir_mag: r.dipDirMag,
+            dip_dir_true: r.dipDir, dip_true: r.dip, dip_apparent: r.beta, tilt_toward: r.toward,
+            s_m_from_A: r.s, offset_m: r.off, alt_m: r.alt, lith: r.lith, note: r.note } };
+      })
+    }, null, 2);
+  }
+
+  // ---- events ----
+  document.getElementById('btnLoad').onclick = function () {
+    var p = parseTable(document.getElementById('raw').value);
+    var dropped = parseTable.dropped || 0;
+    if (!p.length) {
+      setStatus('解析失败：未找到合法经纬度行。请检查列顺序/表头；坐标须在中国境内（70–140°E，3–55°N）。' +
+        (dropped ? ' 已跳过 ' + dropped + ' 行。' : ''), true);
+      return;
+    }
+    points = p; sectionA = null; sectionB = null; sectionAz = null; sectionLen = null;
+    fillSelectors();
+    if (points.length >= 2) { sectionA = points[0]; sectionB = points[points.length - 1]; }
+    compute();
+    if (dropped) {
+      document.getElementById('status').innerHTML +=
+        ' <span class="warn">（跳过 ' + dropped + ' 行：坐标越界或经纬度字段缺失）</span>';
+    }
+  };
+  document.getElementById('btnDemo').onclick = function () {
+    document.getElementById('raw').value =
+      'name,lon,lat,dipDir,dip,alt,note\n' +
+      'D01,119.307084,30.978639,260,24,67,示例数据（虚构坐标）\n' +
+      'D02,119.308448,30.979272,275,32,75,示例数据（虚构坐标）\n' +
+      'D03,119.311003,30.978501,223,21,86,示例数据（虚构坐标）\n' +
+      'D04,119.312106,30.979141,346,18,79,示例数据（虚构坐标）\n' +
+      'D05,119.313091,30.978736,356,12,79,示例数据（虚构坐标）\n' +
+      'D06,119.314888,30.977863,275,13,38,示例数据（虚构坐标）\n' +
+      'D07,119.316735,30.972375,254,26,42,示例数据（虚构坐标）\n' +
+      'D08,119.321987,30.974278,288,33,53,示例数据（虚构坐标）\n' +
+      'D09,119.328759,30.977797,263,48,30,示例数据（虚构坐标）';
+    setStatus('已填入 9 个示例点位，点击「解析并上图」。', false);
+  };
+  document.getElementById('btnFile').onclick = function () { document.getElementById('file').click(); };
+  document.getElementById('file').onchange = function (e) {
+    var f = e.target.files[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function (ev) {
+      var buf = ev.target.result, txt = '';
+      try { txt = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+      catch (err) {
+        try { txt = new TextDecoder('gbk').decode(buf); }
+        catch (e2) { txt = new TextDecoder('utf-8').decode(buf); }
+      }
+      document.getElementById('raw').value = txt;
+      document.getElementById('btnLoad').click();
+    };
+    rd.readAsArrayBuffer(f);
+  };
+  document.getElementById('btnSection').onclick = function () {
+    var ia = Number(document.getElementById('selA').value), ib = Number(document.getElementById('selB').value);
+    if (!points.length) { setStatus('请先载入点位。', true); return; }
+    if (ia === ib) { setStatus('A、B 不能是同一点；可用「地图点选取」指定任意端点。', true); return; }
+    sectionA = { lon: points[ia].lon, lat: points[ia].lat };
+    sectionB = { lon: points[ib].lon, lat: points[ib].lat };
+    compute();
+  };
+  function setPick(mode) {
+    pickMode = (pickMode === mode) ? null : mode;
+    document.getElementById('btnPickA').className = pickMode === 'A' ? 'pickon' : '';
+    document.getElementById('btnPickB').className = pickMode === 'B' ? 'pickon' : '';
+    setStatus(pickMode ? ('取点模式：在地图上单击以设置 ' + pickMode + ' 端（再次点击按钮取消）。') : '取点模式已取消。', false);
+  }
+  document.getElementById('btnPickA').onclick = function () { setPick('A'); };
+  document.getElementById('btnPickB').onclick = function () { setPick('B'); };
+  if (map) map.on('click', function (evt) {
+    if (!pickMode || !evt || !evt.latLng) return;
+    var g = [evt.latLng.lng, evt.latLng.lat];
+    var w = gcj2wgs(g[0], g[1]);   // map uses GCJ-02
+    if (pickMode === 'A') sectionA = { lon: w[0], lat: w[1] }; else sectionB = { lon: w[0], lat: w[1] };
+    pickMode = null;
+    document.getElementById('btnPickA').className = ''; document.getElementById('btnPickB').className = '';
+    if (sectionA && sectionB) compute(); else setStatus('已设置 ' + (sectionA ? 'A' : 'B') + ' 端，请再设置另一端。', false);
+  });
+  document.getElementById('decl').onchange = compute;
+  document.getElementById('btnCsv').onclick = function () { if (!rows.length) { setStatus('无可导出数据。', true); return; } download('profile_points.csv', csvText(), 'text/csv;charset=utf-8'); };
+  document.getElementById('btnGeo').onclick = function () { if (!rows.length) { setStatus('无可导出数据。', true); return; } download('field_points.geojson', geoText(), 'application/geo+json;charset=utf-8'); };
+  document.getElementById('btnCopy').onclick = function () {
+    if (!rows.length) { setStatus('无可复制数据。', true); return; }
+    var t = '点号\t沿剖面s(m)\t垂距(m)\t倾向(真)\t真倾角\t视倾角\t倾向端\t高程(m)\r\n' +
+      rows.map(function (r) { return [r.id, fmt(r.s, 0), fmt(r.off, 0), fmt(r.dipDir, 0), fmt(r.dip, 0), fmt(r.beta, 1), r.toward, fmt(r.alt, 0)].join('\t'); }).join('\r\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(function () { setStatus('剖面表已复制到剪贴板，可直接粘贴进 Excel。', false); },
+        function () { setStatus('复制被浏览器拒绝，请改用「导出 CSV」。', true); });
+    } else { setStatus('当前环境不支持剪贴板，请改用「导出 CSV」。', true); }
+  };
+
+  // initial render from the pre-filled textarea (safe even if the map SDK is unavailable)
+  try { document.getElementById('btnLoad').click(); } catch (e) {}
+})();
+</script>
+</body>
+</html>

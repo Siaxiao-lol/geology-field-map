@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+output/dom.html
+output/tool_check.png
+.workbuddy/
+.DS_Store
+Thumbs.db
